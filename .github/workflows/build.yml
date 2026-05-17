@@ -1,0 +1,93 @@
+name: Build PopcornPlay Extensions
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:
+
+concurrency:
+  group: "build"
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout sources
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Grant execute permission to gradlew
+        run: chmod +x ./gradlew
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build plugins (.cs3)
+        env:
+          MOVIEBOX_SECRET_KEY_DEFAULT: ${{ secrets.MOVIEBOX_SECRET_KEY_DEFAULT }}
+          MOVIEBOX_SECRET_KEY_ALT: ${{ secrets.MOVIEBOX_SECRET_KEY_ALT }}
+          CASTLE_SUFFIX: ${{ secrets.CASTLE_SUFFIX }}
+          SIMKL_API: ${{ secrets.SIMKL_API }}
+          MAL_API: ${{ secrets.MAL_API }}
+          CRICIFY_PROVIDER_SECRET1: ${{ secrets.CRICIFY_PROVIDER_SECRET1 }}
+          CRICIFY_PROVIDER_SECRET2: ${{ secrets.CRICIFY_PROVIDER_SECRET2 }}
+          PIKASHOW_API_KEY: ${{ secrets.PIKASHOW_API_KEY }}
+          PIKASHOW_HMAC_SECRET: ${{ secrets.PIKASHOW_HMAC_SECRET }}
+          CRICFY_FIREBASE_API_KEY: ${{ secrets.CRICFY_FIREBASE_API_KEY }}
+          CRICFY_FIREBASE_APP_ID: ${{ secrets.CRICFY_FIREBASE_APP_ID }}
+          CRICFY_FIREBASE_PROJECT_NUMBER: ${{ secrets.CRICFY_FIREBASE_PROJECT_NUMBER }}
+          SKLIVE_KEY: ${{ secrets.SKLIVE_KEY }}
+          SKLIVE_IV: ${{ secrets.SKLIVE_IV }}
+          SKLIVE_V23_KEY: ${{ secrets.SKLIVE_V23_KEY }}
+          SKLIVE_V23_IV: ${{ secrets.SKLIVE_V23_IV }}
+          SKTECH_FIREBASE_API_KEY: ${{ secrets.SKTECH_FIREBASE_API_KEY }}
+          SKTECH_FIREBASE_APP_ID: ${{ secrets.SKTECH_FIREBASE_APP_ID }}
+          SKTECH_FIREBASE_PROJECT_NUMBER: ${{ secrets.SKTECH_FIREBASE_PROJECT_NUMBER }}
+          CINETV_SECRET_KEY_ENCRYPTED: ${{ secrets.CINETV_SECRET_KEY_ENCRYPTED }}
+          CINETV_DES_KEY: ${{ secrets.CINETV_DES_KEY }}
+          CINETV_DES_IV: ${{ secrets.CINETV_DES_IV }}
+          CINETV_AES_KEY: ${{ secrets.CINETV_AES_KEY }}
+          CINETV_AES_IV: ${{ secrets.CINETV_AES_IV }}
+          CINETV_WS_SECRET: ${{ secrets.CINETV_WS_SECRET }}
+        run: ./gradlew make makePluginsJson --stacktrace
+
+      - name: Collect outputs into builds/
+        run: |
+          set -e
+          rm -rf builds
+          mkdir -p builds
+          # Copy every produced .cs3
+          find . -type f -name "*.cs3" -not -path "./builds/*" -exec cp -f {} builds/ \;
+          # Copy aggregated plugins.json (Cloudstream gradle plugin writes it to build/)
+          if [ -f build/plugins.json ]; then
+            cp -f build/plugins.json builds/plugins.json
+          else
+            # fallback: pick the first one we can find
+            JSON=$(find . -type f -name "plugins.json" -not -path "./builds/*" | head -1)
+            [ -n "$JSON" ] && cp -f "$JSON" builds/plugins.json
+          fi
+          ls -la builds/
+
+      - name: Deploy to builds branch
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./builds
+          publish_branch: builds
+          force_orphan: true
+          user_name: 'github-actions[bot]'
+          user_email: 'github-actions[bot]@users.noreply.github.com'
+          commit_message: 'Build extensions'
